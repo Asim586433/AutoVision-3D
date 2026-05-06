@@ -1,0 +1,670 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>AutoVision 3D</title>
+    
+    <!-- Tailwind CSS for Native Mobile Feel -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- Three.js Import Map -->
+    <script type="importmap">
+        {
+            "imports": {
+                "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+                "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+            }
+        }
+    </script>
+
+    <style>
+        /* Prevent overscroll/bounce on iOS */
+        body { 
+            overflow: hidden; 
+            position: fixed; 
+            width: 100%; 
+            height: 100%;
+            background-color: #09090b; /* zinc-950 */
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+        }
+
+        /* Screen Transitions */
+        .screen {
+            position: absolute;
+            inset: 0;
+            transition: opacity 0.3s ease, transform 0.3s ease;
+            opacity: 0;
+            pointer-events: none;
+            transform: translateX(20px);
+            overflow-y: auto;
+        }
+        .screen.active {
+            opacity: 1;
+            pointer-events: auto;
+            transform: translateX(0);
+        }
+
+        /* 3D Canvas Container */
+        #canvas-container {
+            position: absolute;
+            inset: 0;
+            z-index: 0;
+            touch-action: none; /* Crucial for mobile orbit controls */
+        }
+
+        /* Glassmorphism UI Panels */
+        .glass {
+            background: rgba(24, 24, 27, 0.85);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border-top: 1px solid rgba(255, 255, 255, 0.1);
+        }
+
+        /* Custom Scrollbar for parts list */
+        .parts-scroll::-webkit-scrollbar { display: none; }
+        .parts-scroll { -ms-overflow-style: none; scrollbar-width: none; }
+        
+        /* Pulse animation for processing */
+        @keyframes pulse-ring {
+            0% { transform: scale(0.8); opacity: 1; }
+            100% { transform: scale(1.4); opacity: 0; }
+        }
+        .pulse-ring { animation: pulse-ring 1.5s cubic-bezier(0.215, 0.61, 0.355, 1) infinite; }
+    </style>
+</head>
+<body class="text-white">
+
+    <div id="app" class="relative w-full h-full max-w-md mx-auto bg-zinc-950 shadow-2xl overflow-hidden">
+        
+        <!-- SCREEN 1: AUTH / LOGIN -->
+        <div id="screen-auth" class="screen active flex flex-col justify-center px-8 bg-zinc-950">
+            <div class="text-center mb-12">
+                <h1 class="text-4xl font-extrabold tracking-tight text-transparent bg-clip-text bg-gradient-to-r from-blue-400 to-blue-600">AutoVision 3D</h1>
+                <p class="text-zinc-400 mt-2 text-sm">Scan. Configure. Experience.</p>
+            </div>
+            <div class="space-y-4">
+                <div>
+                    <label class="text-xs font-medium text-zinc-400 mb-1 block">Username</label>
+                    <input id="input-user" type="text" value="testdriver01" class="w-full px-4 py-3 rounded-lg bg-zinc-900 border border-zinc-800 text-white focus:outline-none focus:ring-2 focus:ring-blue-500 transition-all" />
+                </div>
+                <div>
+                    <label class="text-xs font-medium text-zinc-400 mb-1 block">Password</label>
+                    <input id="input-pass" type="password" value="AutoTest2024" class="w-full px-4 py-3 rounded-lg bg-zinc-900 border border-zinc-800 text-white focus:outline-none focus:ring-2 focus:ring-blue-500 transition-all" />
+                </div>
+                <div id="auth-error" class="text-red-500 text-xs text-center hidden">Invalid credentials</div>
+                <button onclick="handleLogin()" class="w-full py-3.5 bg-blue-600 hover:bg-blue-500 rounded-lg font-semibold text-sm transition-colors shadow-lg shadow-blue-600/20">
+                    Sign In
+                </button>
+                <div class="relative my-4 flex items-center justify-center">
+                    <div class="border-t border-zinc-800 w-full"></div>
+                    <span class="bg-zinc-950 px-4 text-xs text-zinc-500 absolute">OR</span>
+                </div>
+                <button class="w-full py-3.5 border border-zinc-700 rounded-lg font-medium text-sm flex items-center justify-center gap-2 hover:bg-zinc-900 transition-colors">
+                    <img src="https://upload.wikimedia.org/wikipedia/commons/5/53/Google_%22G%22_Logo.svg" class="w-5 h-5" alt="G"> Continue with Google
+                </button>
+            </div>
+        </div>
+
+        <!-- SCREEN 2: HOME DASHBOARD -->
+        <div id="screen-home" class="screen flex flex-col bg-zinc-950">
+            <!-- Header -->
+            <header class="p-6 pb-2 flex justify-between items-center">
+                <div>
+                    <p class="text-zinc-400 text-xs">Welcome back,</p>
+                    <h2 class="text-xl font-bold">testdriver01</h2>
+                </div>
+                <div class="w-10 h-10 rounded-full bg-zinc-800 flex items-center justify-center text-blue-400 font-bold text-sm border border-zinc-700">TD</div>
+            </header>
+
+            <!-- Main Content -->
+            <main class="flex-1 px-6 pt-6 pb-24 flex flex-col gap-6">
+                <!-- New Scan CTA -->
+                <button onclick="navigate('screen-scan')" class="w-full h-48 bg-gradient-to-br from-blue-600 to-blue-800 rounded-2xl p-6 flex flex-col justify-between items-start text-left shadow-xl shadow-blue-900/30 active:scale-[0.98] transition-transform">
+                    <svg class="w-10 h-10 text-white/80" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z"></path><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M15 13a3 3 0 11-6 0 3 3 0 016 0z"></path></svg>
+                    <div>
+                        <h3 class="text-2xl font-bold">New Scan</h3>
+                        <p class="text-blue-200 text-sm mt-1">Upload 20-40 photos to generate 3D model</p>
+                    </div>
+                </button>
+
+                <!-- Saved Configurations -->
+                <div>
+                    <h3 class="text-sm font-semibold text-zinc-400 uppercase tracking-wider mb-3">Saved Configurations (1/10)</h3>
+                    <div class="bg-zinc-900 rounded-xl p-4 flex items-center gap-4 border border-zinc-800 active:scale-[0.98] transition-transform" onclick="loadDummyConfig()">
+                        <div class="w-16 h-16 rounded-lg bg-zinc-800 flex items-center justify-center text-2xl">🚗</div>
+                        <div class="flex-1">
+                            <h4 class="font-semibold">Weekend Racer</h4>
+                            <p class="text-zinc-400 text-xs mt-0.5">VelocAuto X1 • Modified Oct 25</p>
+                        </div>
+                        <svg class="w-5 h-5 text-zinc-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"></path></svg>
+                    </div>
+                </div>
+            </main>
+
+            <!-- Bottom Nav -->
+            <nav class="absolute bottom-0 w-full glass px-6 py-4 flex justify-around">
+                <button class="flex flex-col items-center gap-1 text-blue-400">
+                    <svg class="w-6 h-6" fill="currentColor" viewBox="0 0 24 24"><path d="M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z"/></svg>
+                    <span class="text-[10px] font-medium">Home</span>
+                </button>
+                <button onclick="navigate('screen-scan')" class="flex flex-col items-center gap-1 text-zinc-500">
+                    <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 9a2 2 0 012-2h.93a2 2 0 001.664-.89l.812-1.22A2 2 0 0110.07 4h3.86a2 2 0 011.664.89l.812 1.22A2 2 0 0018.07 7H19a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V9z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 13a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
+                    <span class="text-[10px] font-medium">Scan</span>
+                </button>
+                <button class="flex flex-col items-center gap-1 text-zinc-500">
+                    <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"/></svg>
+                    <span class="text-[10px] font-medium">Profile</span>
+                </button>
+            </nav>
+        </div>
+
+        <!-- SCREEN 3: SCANNING / UPLOAD INTERFACE -->
+        <div id="screen-scan" class="screen flex flex-col bg-black">
+            <!-- Header -->
+            <header class="absolute top-0 left-0 right-0 z-20 p-4 flex justify-between items-center bg-gradient-to-b from-black/80 to-transparent">
+                <button onclick="navigate('screen-home')" class="text-white p-2">
+                    <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"/></svg>
+                </button>
+                <h2 class="font-semibold">VelocAuto X1 Scanner</h2>
+                <div class="w-10"></div> <!-- Spacer -->
+            </header>
+
+            <!-- Fake Camera Viewfinder -->
+            <div class="flex-1 bg-zinc-900 flex items-center justify-center relative">
+                <div class="w-72 h-96 border-2 border-dashed border-zinc-600 rounded-3xl flex flex-col items-center justify-center p-8 text-center">
+                    <svg class="w-16 h-16 text-zinc-600 mb-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>
+                    <p class="text-zinc-500 text-sm">Tap below to upload 20-40 photos of your car from all angles.</p>
+                </div>
+            </div>
+
+            <!-- Upload/Process Controls -->
+            <div class="p-6 bg-black flex flex-col gap-4 safe-bottom">
+                <input type="file" id="file-input" multiple accept="image/*" class="hidden" onchange="handleFileSelect(event)">
+                <button onclick="document.getElementById('file-input').click()" class="w-full py-4 bg-white text-black font-bold rounded-xl active:scale-[0.98] transition-transform">
+                    Select Photos
+                </button>
+                <div id="upload-status" class="text-zinc-400 text-xs text-center hidden">24 photos selected</div>
+                <button id="btn-process" onclick="startProcessing()" class="w-full py-4 bg-blue-600 text-white font-bold rounded-xl hidden active:scale-[0.98] transition-transform shadow-lg shadow-blue-600/30">
+                    Process 3D Model (Cloud)
+                </button>
+            </div>
+        </div>
+
+        <!-- SCREEN 4: 3D CONFIGURATOR -->
+        <div id="screen-configure" class="screen bg-zinc-950">
+            <!-- Three.js Canvas goes here -->
+            <div id="canvas-container"></div>
+
+            <!-- Top Bar -->
+            <header class="absolute top-0 left-0 right-0 z-10 p-4 flex justify-between items-center bg-gradient-to-b from-zinc-950/90 to-transparent">
+                <button onclick="exitConfigurator()" class="bg-zinc-800/80 p-2 rounded-full backdrop-blur-sm">
+                    <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+                </button>
+                <div class="text-center">
+                    <p class="text-xs text-zinc-400">Detected Model</p>
+                    <h2 class="font-bold text-sm">VelocAuto X1</h2>
+                </div>
+                <button onclick="openSaveModal()" class="bg-blue-600 px-4 py-2 rounded-full text-xs font-bold active:scale-95 transition-transform">
+                    Save
+                </button>
+            </header>
+
+            <!-- AI Suggestion Bubble -->
+            <div id="ai-suggestion" class="absolute top-20 left-4 right-4 z-10 bg-blue-900/60 backdrop-blur-md border border-blue-500/30 p-3 rounded-xl flex items-start gap-3 hidden">
+                <div class="bg-blue-500 p-1.5 rounded-md mt-0.5">
+                    <svg class="w-4 h-4 text-white" fill="currentColor" viewBox="0 0 24 24"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 15l-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z"/></svg>
+                </div>
+                <div>
+                    <p class="text-blue-200 text-xs font-semibold">AeroMods Pro AI Suggestion</p>
+                    <p class="text-blue-100/80 text-xs mt-0.5">Based on the X1 profile, the "Aggressive Rear Spoiler" is highly compatible.</p>
+                </div>
+                <button onclick="this.parentElement.classList.add('hidden')" class="text-blue-400 ml-auto">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg>
+                </button>
+            </div>
+
+            <!-- Bottom Modification Panel -->
+            <div id="config-panel" class="absolute bottom-0 left-0 right-0 z-10 glass p-4 pt-6 rounded-t-3xl transition-transform" style="transform: translateY(0);">
+                <!-- Handle -->
+                <div class="w-10 h-1 bg-zinc-600 rounded-full mx-auto mb-4"></div>
+                
+                <!-- Category Tabs -->
+                <div class="flex gap-2 mb-4 overflow-x-auto parts-scroll pb-1">
+                    <button onclick="selectCategory('paint')" class="cat-btn px-4 py-2 rounded-full bg-blue-600 text-white text-xs font-semibold whitespace-nowrap">Paint</button>
+                    <button onclick="selectCategory('rims')" class="cat-btn px-4 py-2 rounded-full bg-zinc-800 text-zinc-300 text-xs font-semibold whitespace-nowrap">Rims</button>
+                    <button onclick="selectCategory('spoiler')" class="cat-btn px-4 py-2 rounded-full bg-zinc-800 text-zinc-300 text-xs font-semibold whitespace-nowrap">Spoiler</button>
+                    <button onclick="selectCategory('tint')" class="cat-btn px-4 py-2 rounded-full bg-zinc-800 text-zinc-300 text-xs font-semibold whitespace-nowrap">Window Tint</button>
+                    <button onclick="selectCategory('exhaust')" class="cat-btn px-4 py-2 rounded-full bg-zinc-800 text-zinc-300 text-xs font-semibold whitespace-nowrap">Exhaust</button>
+                </div>
+
+                <!-- Options Container -->
+                <div id="options-container" class="flex gap-3 overflow-x-auto parts-scroll pb-2">
+                    <!-- Populated by JS -->
+                </div>
+            </div>
+        </div>
+
+        <!-- MODAL: SAVE CONFIGURATION -->
+        <div id="modal-save" class="absolute inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-end justify-center hidden">
+            <div class="bg-zinc-900 w-full p-6 rounded-t-3xl border-t border-zinc-800 safe-bottom">
+                <div class="w-10 h-1 bg-zinc-600 rounded-full mx-auto mb-6"></div>
+                <h3 class="text-xl font-bold mb-6">Save Configuration</h3>
+                <input id="config-name-input" type="text" placeholder="e.g., Weekend Racer" class="w-full px-4 py-3 rounded-lg bg-zinc-800 border border-zinc-700 text-white focus:outline-none focus:ring-2 focus:ring-blue-500 mb-6" />
+                <div class="flex gap-3">
+                    <button onclick="closeSaveModal()" class="flex-1 py-3 border border-zinc-700 rounded-xl font-semibold text-zinc-300">Cancel</button>
+                    <button onclick="saveConfig()" class="flex-1 py-3 bg-blue-600 rounded-xl font-semibold text-white">Save to Cloud</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- MODAL: PROCESSING OVERLAY -->
+        <div id="modal-processing" class="absolute inset-0 z-50 bg-black/90 flex flex-col items-center justify-center hidden">
+            <div class="relative mb-8">
+                <div class="w-24 h-24 border-4 border-blue-500/30 rounded-full"></div>
+                <div class="w-24 h-24 border-4 border-transparent border-t-blue-500 rounded-full absolute top-0 left-0 animate-spin"></div>
+            </div>
+            <h3 class="text-xl font-bold mb-2">Processing 3D Model</h3>
+            <p class="text-zinc-400 text-sm mb-8 text-center px-8">Sending to AWS EC2 via SQS. Running OpenMVG + OpenMVS pipeline.</p>
+            <div class="w-64 h-2 bg-zinc-800 rounded-full overflow-hidden">
+                <div id="progress-bar" class="h-full bg-blue-600 rounded-full transition-all duration-300" style="width: 0%"></div>
+            </div>
+            <p id="progress-text" class="text-zinc-500 text-xs mt-3">Initializing...</p>
+        </div>
+
+    </div>
+
+    <!-- MAIN APPLICATION LOGIC -->
+    <script type="module">
+        import * as THREE from 'three';
+        import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+        // --- STATE MANAGEMENT ---
+        const state = {
+            currentScreen: 'screen-auth',
+            carConfig: {
+                paint: '#e2e8f0', // slate-200
+                rims: '#1e293b', // slate-800
+                spoiler: false,
+                tint: 0.2,
+                exhaust: '#d4d4d8' // zinc-300
+            }
+        };
+
+        // --- NAVIGATION ---
+        window.navigate = (screenId) => {
+            document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+            document.getElementById(screenId).classList.add('active');
+            state.currentScreen = screenId;
+
+            if (screenId === 'screen-configure') {
+                setTimeout(initThreeJS, 100); // Delay to ensure DOM dimensions are ready
+            }
+        };
+
+        // --- AUTH LOGIC ---
+        window.handleLogin = () => {
+            const user = document.getElementById('input-user').value;
+            const pass = document.getElementById('input-pass').value;
+            const errEl = document.getElementById('auth-error');
+            
+            if (user === 'testdriver01' && pass === 'AutoTest2024') {
+                errEl.classList.add('hidden');
+                navigate('screen-home');
+            } else {
+                errEl.classList.remove('hidden');
+            }
+        };
+
+        // --- FILE UPLOAD & PROCESSING MOCK ---
+        let selectedFiles = 0;
+        window.handleFileSelect = (e) => {
+            selectedFiles = e.target.files.length;
+            if (selectedFiles >= 20) {
+                document.getElementById('upload-status').innerText = `${selectedFiles} photos selected. Ready to process.`;
+                document.getElementById('upload-status').classList.remove('hidden');
+                document.getElementById('btn-process').classList.remove('hidden');
+            } else {
+                alert('Please select at least 20 photos for accurate photogrammetry.');
+            }
+        };
+
+        window.startProcessing = () => {
+            const modal = document.getElementById('modal-processing');
+            const bar = document.getElementById('progress-bar');
+            const text = document.getElementById('progress-text');
+            modal.classList.remove('hidden');
+
+            const steps = [
+                { p: 15, t: "Uploading to S3..." },
+                { p: 30, t: "Job added to SQS Queue..." },
+                { p: 50, t: "Extracting features (OpenMVG)..." },
+                { p: 75, t: "Dense reconstruction (OpenMVS)..." },
+                { p: 90, t: "Generating texture maps..." },
+                { p: 100, t: "Finalizing VelocAuto X1.glb" }
+            ];
+
+            let i = 0;
+            const interval = setInterval(() => {
+                if (i < steps.length) {
+                    bar.style.width = steps[i].p + '%';
+                    text.innerText = steps[i].t;
+                    i++;
+                } else {
+                    clearInterval(interval);
+                    setTimeout(() => {
+                        modal.classList.add('hidden');
+                        bar.style.width = '0%';
+                        navigate('screen-configure');
+                        // Show AI suggestion after a delay
+                        setTimeout(() => document.getElementById('ai-suggestion').classList.remove('hidden'), 2000);
+                    }, 500);
+                }
+            }, 800); // ~4.8s total mock time (simulating fast <90s cloud)
+        };
+
+        window.loadDummyConfig = () => {
+            state.carConfig.paint = '#1e40af'; // Blue paint
+            state.carConfig.spoiler = true;
+            navigate('screen-configure');
+            setTimeout(() => document.getElementById('ai-suggestion').classList.remove('hidden'), 2000);
+        }
+
+        // --- 3D CONFIGURATOR LOGIC (THREE.JS) ---
+        let scene, camera, renderer, controls;
+        let carBody, carWindows, carRims = [], carSpoiler, carExhaust;
+        let isInitialized = false;
+
+        function initThreeJS() {
+            if (isInitialized) {
+                updateCarMaterials();
+                return;
+            }
+            isInitialized = true;
+
+            const container = document.getElementById('canvas-container');
+            
+            // Scene Setup
+            scene = new THREE.Scene();
+            scene.background = new THREE.Color(0x111111);
+            scene.fog = new THREE.Fog(0x111111, 10, 25);
+
+            // Camera Setup
+            camera = new THREE.PerspectiveCamera(40, container.clientWidth / container.clientHeight, 0.1, 100);
+            camera.position.set(5, 3, 5);
+
+            // Renderer Setup
+            renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
+            renderer.setSize(container.clientWidth, container.clientHeight);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2)); // Cap at 2 for mobile performance (60fps target)
+            renderer.toneMapping = THREE.ACESFilmicToneMapping;
+            renderer.toneMappingExposure = 1.2;
+            container.appendChild(renderer.domElement);
+
+            // Showroom HDRI Lighting Environment (Simulated)
+            const hemiLight = new THREE.HemisphereLight(0xffffff, 0x444444, 2);
+            scene.add(hemiLight);
+
+            const dirLight = new THREE.DirectionalLight(0xffffff, 3);
+            dirLight.position.set(5, 10, 5);
+            dirLight.castShadow = true;
+            scene.add(dirLight);
+
+            const rimLight = new THREE.SpotLight(0x4488ff, 10, 20, Math.PI / 4, 0.5);
+            rimLight.position.set(-5, 5, -5);
+            scene.add(rimLight);
+
+            // Orbit Controls (Mobile Optimized equivalent of CameraOrbitController.cs)
+            controls = new OrbitControls(camera, renderer.domElement);
+            controls.enableDamping = true;
+            controls.dampingFactor = 0.15;
+            controls.minDistance = 4;
+            controls.maxDistance = 12;
+            controls.maxPolarAngle = Math.PI / 2.2; // Prevent going under floor
+            controls.target.set(0, 0.8, 0);
+
+            // Build Procedural VelocAuto X1
+            buildCar();
+
+            // Floor
+            const floorGeo = new THREE.PlaneGeometry(50, 50);
+            const floorMat = new THREE.MeshStandardMaterial({ color: 0x111111, roughness: 0.8, metalness: 0.2 });
+            const floor = new THREE.Mesh(floorGeo, floorMat);
+            floor.rotation.x = -Math.PI / 2;
+            floor.receiveShadow = true;
+            scene.add(floor);
+
+            // Window Resize Handler
+            window.addEventListener('resize', onWindowResize);
+
+            // Start Render Loop
+            animate();
+            
+            // Init UI
+            selectCategory('paint');
+        }
+
+        function buildCar() {
+            const carGroup = new THREE.Group();
+
+            // Body
+            const bodyGeo = new THREE.BoxGeometry(4, 1, 2);
+            const bodyMat = new THREE.MeshStandardMaterial({ color: state.carConfig.paint, roughness: 0.2, metalness: 0.8 });
+            carBody = new THREE.Mesh(bodyGeo, bodyMat);
+            carBody.position.y = 0.8;
+            carGroup.add(carBody);
+
+            // Cabin
+            const cabinGeo = new THREE.BoxGeometry(2, 0.8, 1.8);
+            const cabinMat = new THREE.MeshStandardMaterial({ color: state.carConfig.paint, roughness: 0.2, metalness: 0.8 });
+            const cabin = new THREE.Mesh(cabinGeo, cabinMat);
+            cabin.position.set(-0.2, 1.7, 0);
+            carGroup.add(cabin);
+
+            // Windows
+            const winGeo = new THREE.BoxGeometry(2.05, 0.85, 1.85);
+            const winMat = new THREE.MeshPhysicalMaterial({ 
+                color: 0x000000, 
+                transparent: true, 
+                opacity: state.carConfig.tint, 
+                roughness: 0.1, 
+                metalness: 0.1,
+                transmission: 0.9 
+            });
+            carWindows = new THREE.Mesh(winGeo, winMat);
+            carWindows.position.set(-0.2, 1.7, 0);
+            carGroup.add(carWindows);
+
+            // Wheels / Rims
+            const rimGeo = new THREE.CylinderGeometry(0.4, 0.4, 0.3, 16);
+            const rimMat = new THREE.MeshStandardMaterial({ color: state.carConfig.rims, roughness: 0.3, metalness: 0.9 });
+            const positions = [[1.2, 0.4, 1.1], [1.2, 0.4, -1.1], [-1.2, 0.4, 1.1], [-1.2, 0.4, -1.1]];
+            
+            positions.forEach(pos => {
+                const rim = new THREE.Mesh(rimGeo, rimMat.clone());
+                rim.position.set(...pos);
+                rim.rotation.x = Math.PI / 2;
+                carRims.push(rim);
+                carGroup.add(rim);
+                
+                // Tire
+                const tireGeo = new THREE.TorusGeometry(0.4, 0.15, 8, 16);
+                const tireMat = new THREE.MeshStandardMaterial({ color: 0x111111, roughness: 0.9 });
+                const tire = new THREE.Mesh(tireGeo, tireMat);
+                tire.position.set(...pos);
+                tire.rotation.y = Math.PI / 2;
+                carGroup.add(tire);
+            });
+
+            // Headlights / Taillights
+            const lightGeo = new THREE.BoxGeometry(0.1, 0.2, 0.6);
+            const headMat = new THREE.MeshStandardMaterial({ color: 0xffffff, emissive: 0xffffff, emissiveIntensity: 2 });
+            const tailMat = new THREE.MeshStandardMaterial({ color: 0xff0000, emissive:0xff0000, emissiveIntensity: 2 });
+            
+            const hl1 = new THREE.Mesh(lightGeo, headMat); hl1.position.set(2.01, 0.9, 0.6);
+            const hl2 = new THREE.Mesh(lightGeo, headMat); hl2.position.set(2.01, 0.9, -0.6);
+            const tl1 = new THREE.Mesh(lightGeo, tailMat); tl1.position.set(-2.01, 0.9, 0.6);
+            const tl2 = new THREE.Mesh(lightGeo, tailMat); tl2.position.set(-2.01, 0.9, -0.6);
+            carGroup.add(hl1, hl2, tl1, tl2);
+
+            // Spoiler (Hidden by default)
+            const spoilerGeo = new THREE.BoxGeometry(0.2, 0.5, 2);
+            const spoilerMat = new THREE.MeshStandardMaterial({ color: 0x222222, roughness: 0.4, metalness: 0.6 });
+            carSpoiler = new THREE.Mesh(spoilerGeo, spoilerMat);
+            carSpoiler.position.set(-1.8, 1.7, 0);
+            carSpoiler.visible = state.carConfig.spoiler;
+            carGroup.add(carSpoiler);
+
+            // Exhaust (Dual pipes)
+            const exGeo = new THREE.CylinderGeometry(0.1, 0.1, 0.4, 8);
+            const exMat = new THREE.MeshStandardMaterial({ color: state.carConfig.exhaust, roughness: 0.2, metalness: 0.9 });
+            carExhaust = new THREE.Group();
+            
+            const ex1 = new THREE.Mesh(exGeo, exMat.clone());
+            ex1.rotation.z = Math.PI / 2;
+            ex1.position.set(0, 0, 0.4);
+            
+            const ex2 = new THREE.Mesh(exGeo, exMat.clone());
+            ex2.rotation.z = Math.PI / 2;
+            ex2.position.set(0, 0, -0.4);
+            
+            carExhaust.add(ex1, ex2);
+            carExhaust.position.set(-2.2, 0.5, 0);
+            carGroup.add(carExhaust);
+
+            scene.add(carGroup);
+        }
+
+        function updateCarMaterials() {
+            if (!carBody) return;
+            carBody.material.color.set(state.carConfig.paint);
+            carBody.parent.children[1].material.color.set(state.carConfig.paint); // Cabin
+            carWindows.material.opacity = state.carConfig.tint;
+            carRims.forEach(r => r.material.color.set(state.carConfig.rims));
+            carSpoiler.visible = state.carConfig.spoiler;
+            carExhaust.children.forEach(e => e.material.color.set(state.carConfig.exhaust));
+        }
+
+        function onWindowResize() {
+            const container = document.getElementById('canvas-container');
+            if (!container || !camera || !renderer) return;
+            camera.aspect = container.clientWidth / container.clientHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(container.clientWidth, container.clientHeight);
+        }
+
+        function animate() {
+            requestAnimationFrame(animate);
+            if (controls) controls.update();
+            if (renderer && scene && camera) renderer.render(scene, camera);
+        }
+
+        // --- CONFIGURATOR UI LOGIC ---
+        const partsCatalog = {
+            paint: [
+                { id: 'p1', name: 'Pearl White', value: '#e2e8f0', type: 'color' },
+                { id: 'p2', name: 'VelocBlue', value: '#2563eb', type: 'color' },
+                { id: 'p3', name: 'Racing Red', value: '#dc2626', type: 'color' },
+                { id: 'p4', name: 'Midnight Black', value: '#18181b', type: 'color' },
+                { id: 'p5', name: 'British Green', value: '#166534', type: 'color' }
+            ],
+            rims: [
+                { id: 'r1', name: 'Gunmetal', value: '#1e293b', type: 'color' },
+                { id: 'r2', name: 'Chrome Silver', value: '#e4e4e7', type: 'color' },
+                { id: 'r3', name: 'Bronze', value: '#92400e', type: 'color' },
+                { id: 'r4', name: 'Gloss Black', value: '#000000', type: 'color' }
+            ],
+            spoiler: [
+                { id: 's1', name: 'None', value: false, type: 'bool' },
+                { id: 's2', name: 'Lip Spoiler', value: true, type: 'bool' }
+            ],
+            tint: [
+                { id: 't1', name: 'Clear', value: 0.9, type: 'opacity' },
+                { id: 't2', name: 'Light', value: 0.5, type: 'opacity' },
+                { id: 't3', name: 'Dark', value: 0.2, type: 'opacity' },
+                { id: 't4', name: 'Limo', value: 0.05, type: 'opacity' }
+            ],
+            exhaust: [
+                { id: 'e1', name: 'Standard Steel', value: '#d4d4d8', type: 'color' },
+                { id: 'e2', name: 'Carbon Fiber', value: '#1c1917', type: 'color' },
+                { id: 'e3', name: 'Titanium Blue', value: '#1e3a8a', type: 'color' }
+            ]
+        };
+
+        window.selectCategory = (cat) => {
+            // Update button styles
+            document.querySelectorAll('.cat-btn').forEach(btn => {
+                btn.className = 'cat-btn px-4 py-2 rounded-full bg-zinc-800 text-zinc-300 text-xs font-semibold whitespace-nowrap';
+            });
+            event.target.className = 'cat-btn px-4 py-2 rounded-full bg-blue-600 text-white text-xs font-semibold whitespace-nowrap';
+
+            // Render options
+            const container = document.getElementById('options-container');
+            container.innerHTML = '';
+            
+            partsCatalog[cat].forEach(item => {
+                const el = document.createElement('button');
+                el.className = 'flex-shrink-0 w-20 h-20 rounded-xl border-2 border-zinc-700 flex flex-col items-center justify-center gap-1 active:scale-95 transition-transform';
+                
+                if (item.type === 'color') {
+                    el.innerHTML = `<div class="w-10 h-10 rounded-full border-2 border-zinc-600" style="background-color: ${item.value}"></div><span class="text-[10px] text-zinc-400 px-1 text-center leading-tight">${item.name}</span>`;
+                    el.onclick = () => {
+                        state.carConfig[cat] = item.value;
+                        updateCarMaterials();
+                        highlightActive(el, container);
+                    };
+                } else if (item.type === 'bool') {
+                    el.innerHTML = `<svg class="w-8 h-8 text-zinc-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"></path></svg><span class="text-[10px] text-zinc-400 px-1 text-center leading-tight">${item.name}</span>`;
+                    el.onclick = () => {
+                        state.carConfig[cat] = item.value;
+                        updateCarMaterials();
+                        highlightActive(el, container);
+                    };
+                } else if (item.type === 'opacity') {
+                    const opacityPercent = Math.round(item.value * 100);
+                    el.innerHTML = `<div class="w-10 h-10 rounded-full bg-zinc-900 border-2 border-zinc-600 flex items-center justify-center"><div class="w-6 h-6 rounded-full bg-blue-500" style="opacity: ${item.value}"></div></div><span class="text-[10px] text-zinc-400 px-1 text-center leading-tight">${item.name}</span>`;
+                    el.onclick = () => {
+                        state.carConfig[cat] = item.value;
+                        updateCarMaterials();
+                        highlightActive(el, container);
+                    };
+                }
+
+                container.appendChild(el);
+            });
+        };
+
+        function highlightActive(activeEl, container) {
+            container.querySelectorAll('button').forEach(b => b.classList.remove('border-blue-500'));
+            activeEl.classList.add('border-blue-500');
+        }
+
+        // --- SAVE LOGIC ---
+        window.openSaveModal = () => document.getElementById('modal-save').classList.remove('hidden');
+        window.closeSaveModal = () => document.getElementById('modal-save').classList.add('hidden');
+        
+        window.saveConfig = () => {
+            const name = document.getElementById('config-name-input').value || 'Untitled Config';
+            console.log("Saving to Firebase Firestore:", { user: 'testdriver01', name, config: state.carConfig });
+            
+            // Mock save delay
+            const btn = event.target;
+            btn.innerText = 'Saving...';
+            btn.disabled = true;
+            
+            setTimeout(() => {
+                btn.innerText = 'Save to Cloud';
+                btn.disabled = false;
+                closeSaveModal();
+                alert(`Configuration "${name}" saved successfully to cloud!`);
+            }, 1000);
+        };
+
+        window.exitConfigurator = () => {
+            navigate('screen-home');
+            document.getElementById('ai-suggestion').classList.add('hidden');
+        }
+
+    </script>
+</body>
+</html>
